@@ -1,12 +1,34 @@
 # Faro Diário SE
 
-O **Faro Diário SE** é um programa gratuito para **Windows, macOS e Linux** que entra automaticamente no site do **Diário Oficial do Estado de Sergipe** ([iose.se.gov.br/diario-oficial](https://iose.se.gov.br/diario-oficial)), baixa todas as páginas da data que você escolher e cria um **arquivo PDF onde você pode pesquisar qualquer palavra (`Ctrl+F` / `Cmd+F`)**.
+O **Faro Diário SE** é uma ferramenta gratuita para **Web, Windows, macOS e Linux** que entra automaticamente no site do **Diário Oficial do Estado de Sergipe** ([iose.se.gov.br/diario-oficial](https://iose.se.gov.br/diario-oficial)), baixa todas as páginas da data que você escolher e cria um **arquivo PDF onde você pode pesquisar qualquer palavra (`Ctrl+F` / `Cmd+F`)**.
 
-Ele mantém **a imagem original exatamente igual ao site** (mesma estrutura, colunas, tabelas, brasões — sem tirar nem adicionar nada visualmente), colocando o texto pesquisável de forma invisível exatamente em cima de cada palavra da página. Depois de gerar o PDF, o próprio programa **revisa todas as páginas automaticamente** e, se detectar qualquer erro, refaz o processo até o arquivo ficar aprovado sem erros.
+Ele mantém **a imagem original exatamente igual ao site** (mesma estrutura, colunas, tabelas, brasões — sem tirar nem adicionar nada visualmente), colocando o texto pesquisável de forma invisível exatamente em cima de cada palavra da página. Depois de gerar o PDF, o próprio sistema **revisa todas as páginas automaticamente** e, se detectar qualquer erro, refaz o processo até o arquivo ficar aprovado sem erros.
 
 ---
 
-## Como baixar o programa (Passo a passo para iniciantes)
+## Escolha como prefere usar (Web vs. Computador)
+
+| Forma de uso | Precisa instalar? | Velocidade (edição de 26 págs.) | Quando escolher |
+| :--- | :--- | :--- | :--- |
+| **[Versão Web (no navegador)](https://0Batataaa0.github.io/faro-diario-se/)** | **Não** — basta abrir o link | **~1 a 2 minutos** *(2 a 4 s/página)* | Quer praticidade imediata, usar em qualquer PC/celular ou não quer instalar nada |
+| **[App Desktop (Windows / Mac / Linux)](https://github.com/0Batataaa0/faro-diario-se/releases/latest)** | Sim (baixar e extrair) | **~15 segundos no Windows** *(OCR nativo)* / ~1 min no Mac/Linux | Usa com frequência no dia a dia e quer máxima velocidade |
+
+> **Por que a versão Web demora um pouco mais?** Porque, para ser 100% gratuita e sem servidor externo, o reconhecimento de texto (OCR) roda dentro do seu próprio navegador (em WebAssembly). Já o aplicativo para Windows usa o motor OCR nativo do próprio Windows, que é várias vezes mais rápido.
+
+---
+
+## Opção 1 — Usar direto pela Web (Mais fácil, sem instalar nada!)
+
+1. Clique aqui para abrir o site: **[https://0Batataaa0.github.io/faro-diario-se/](https://0Batataaa0.github.io/faro-diario-se/)**
+2. Escolha a **Data da Edição** (ou clique em **Última Disponível**).
+3. Clique em **Buscar Edições** e deixe marcada a edição que deseja (Principal e/ou Suplemento).
+4. Clique em **Gerar e Revisar PDF** e aguarde a barra chegar a 100%.
+   *(Na primeira vez, o navegador baixa o dicionário de português uma única vez; depois fica salvo em cache.)*
+5. Assim que a revisão aprovar sem erros, o PDF pesquisável será baixado automaticamente para o seu computador!
+
+---
+
+## Opção 2 — Baixar o Aplicativo para Computador (Windows, macOS e Linux)
 
 Você **não precisa saber mexer no GitHub** nem instalar ferramentas de programação. Siga os passos abaixo:
 
@@ -29,19 +51,17 @@ Clique no arquivo correspondente ao sistema que você usa para iniciar o downloa
 
 ---
 
-## Como instalar e abrir em cada sistema
+### Como instalar e abrir em cada sistema
 
-### No Windows (mais simples — não precisa instalar nada extra)
+#### No Windows (mais simples — não precisa instalar nada extra)
 1. Vá na sua pasta **Downloads** e clique com o botão direito no arquivo `faro-diario-se-...-win-x64.zip`.
 2. Clique em **Extrair tudo...** → **Extrair**.
 3. Abra a pasta extraída e dê **duplo clique** no arquivo **`faro-diario-se.exe`**.
 4. **Se aparecer uma tela azul do Windows ("O Windows protegeu o computador"):** isso é normal em programas gratuitos sem certificado pago. Clique em **Mais informações** e depois em **Executar assim mesmo**.
 
-> O Windows 10/11 já possui leitor de texto (OCR) em português integrado, então o programa funciona imediatamente!
+> O Windows 10/11 já possui leitor de texto (OCR) em português integrado, então o programa funciona imediatamente e em altíssima velocidade!
 
----
-
-### No macOS (Mac)
+#### No macOS (Mac)
 O Mac precisa do leitor de texto gratuito **Tesseract** (instalação única, leva 1 minuto):
 1. Abra o aplicativo **Terminal** (pressione `Cmd + Espaço`, digite `Terminal` e aperte Enter).
 2. Se você ainda não tem o Homebrew, cole o comando abaixo no Terminal e aperte Enter:
@@ -56,9 +76,7 @@ O Mac precisa do leitor de texto gratuito **Tesseract** (instalação única, le
 5. Abra a pasta extraída e dê duplo clique em **`faro-diario-se`**.
    - **Se o macOS bloquear por "desenvolvedor não verificado":** clique com o botão direito em `faro-diario-se` → **Abrir** → **Abrir** (ou vá em *Ajustes do Sistema → Privacidade e Segurança* e clique em **Abrir Mesmo Assim**).
 
----
-
-### No Linux (Ubuntu, Debian, Mint e derivados)
+#### No Linux (Ubuntu, Debian, Mint e derivados)
 1. Instale o leitor de texto gratuito **Tesseract** em português abrindo o Terminal e rodando:
    ```bash
    sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-por
@@ -68,30 +86,23 @@ O Mac precisa do leitor de texto gratuito **Tesseract** (instalação única, le
 
 ---
 
-## Como usar o programa (Passo a passo)
+## Como pesquisar no PDF gerado
 
-1. **Abra o Faro Diário SE**: ao abrir, ele já busca automaticamente a **última data publicada** no Diário Oficial de Sergipe.
-2. **Escolha a data desejada**: clique no calendário em **Data da Edição**, escolha o dia e clique em **Buscar Edições**.
-   - Se naquele dia houver edição principal e **Suplemento**, ambas aparecerão na lista com caixinhas marcadas (você pode desmarcar a que não quiser).
-3. **Escolha onde salvar (opcional)**: por padrão os PDFs são salvos na sua pasta `Documentos/FaroDiarioSE`. Se quiser mudar, clique em **Escolher Pasta...**.
-4. **Clique em "Gerar e Revisar PDF"**:
-   - O programa vai baixar todas as páginas em alta resolução;
-   - Vai ler todo o texto em português com OCR mantendo o layout exato das imagens;
-   - Vai montar o PDF pesquisável;
-   - Vai **revisar o PDF pronto** (conferindo número de páginas, imagens e texto pesquisável) e **refazer automaticamente** se detectar qualquer falha!
-5. **Abra e pesquise no PDF**: quando terminar, clique em **Abrir PDF**. Dentro do leitor de PDF (Chrome, Edge, Adobe Reader, Preview, etc.), pressione **`Ctrl + F`** (Windows/Linux) ou **`Cmd + F`** (Mac) e digite qualquer nome, CPF, portaria ou palavra que deseja encontrar!
+Depois de abrir o PDF gerado (no Chrome, Edge, Adobe Reader, Preview do Mac ou qualquer leitor de PDF):
+- No **Windows / Linux**: pressione **`Ctrl + F`**.
+- No **Mac**: pressione **`Cmd + F`**.
+- Digite o nome, CPF, decreto, portaria ou palavra que deseja encontrar — o leitor vai destacar o termo exatamente sobre a imagem original do Diário Oficial!
 
 ---
 
 ## Perguntas Frequentes (Ajuda)
 
-- **"Nenhuma edição encontrada na data selecionada"**: o Diário Oficial de Sergipe normalmente não é publicado em sábados, domingos e feriados. Tente um dia útil ou clique no botão **Última Disponível**.
-- **"O programa demora muito?"**: no Windows, uma edição de 8 a 26 páginas costuma levar cerca de **10 a 30 segundos**. No macOS/Linux (via Tesseract), pode levar cerca de 1 a 2 minutos dependendo do tamanho da edição.
+- **"Nenhuma edição encontrada na data selecionada"**: o Diário Oficial de Sergipe normalmente não é publicado em sábados, domingos e feriados. Tente um dia útil ou clique em **Última Disponível**.
 - **"O arquivo gerado altera alguma coisa do jornal oficial?"**: **Não!** Cada página do PDF contém a imagem original exata do portal IOSE; o texto pesquisável fica em uma camada 100% invisível alinhada sobre as palavras da imagem.
 
 ---
 
-## Para usuários avançados (Linha de comando e Código-fonte)
+## Para usuários avançados (CLI e Código-fonte)
 
 Cada pacote da Release também inclui a ferramenta de linha de comando `faro-diario-se-cli`:
 
