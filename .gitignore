@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+.vscode/
+.dotnet-home/
+*.user
+*.suo
+*.pdf
+*.tmp
+dist/
+publish/

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <_IsWindowsTarget Condition="('$(RuntimeIdentifier)' == '' AND $([MSBuild]::IsOSPlatform('Windows'))) OR $(RuntimeIdentifier.StartsWith('win'))">true</_IsWindowsTarget>
+    <TargetFramework Condition="'$(_IsWindowsTarget)' == 'true'">net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework Condition="'$(_IsWindowsTarget)' != 'true'">net8.0</TargetFramework>
+    <SupportedOSPlatformVersion Condition="'$(_IsWindowsTarget)' == 'true'">10.0.19041.0</SupportedOSPlatformVersion>
+    <DefineConstants Condition="'$(_IsWindowsTarget)' == 'true'">$(DefineConstants);WINDOWS_OCR</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="PDFsharp" Version="6.1.1" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+  </ItemGroup>
+
+</Project>

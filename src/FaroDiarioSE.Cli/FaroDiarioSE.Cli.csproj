@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <_IsWindowsTarget Condition="('$(RuntimeIdentifier)' == '' AND $([MSBuild]::IsOSPlatform('Windows'))) OR $(RuntimeIdentifier.StartsWith('win'))">true</_IsWindowsTarget>
+    <TargetFramework Condition="'$(_IsWindowsTarget)' == 'true'">net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework Condition="'$(_IsWindowsTarget)' != 'true'">net8.0</TargetFramework>
+    <SupportedOSPlatformVersion Condition="'$(_IsWindowsTarget)' == 'true'">10.0.19041.0</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>faro-diario-se-cli</AssemblyName>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FaroDiarioSE.Core\FaroDiarioSE.Core.csproj" />
+  </ItemGroup>
+
+</Project>

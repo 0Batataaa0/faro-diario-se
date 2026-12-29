@@ -1,0 +1,150 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            rid: win-x64
+            ext: zip
+          - name: macOS Apple Silicon (arm64)
+            os: macos-latest
+            rid: osx-arm64
+            ext: tar.gz
+          - name: macOS Intel (x64)
+            os: macos-latest
+            rid: osx-x64
+            ext: tar.gz
+          - name: Linux x64
+            os: ubuntu-latest
+            rid: linux-x64
+            ext: tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Desktop GUI (${{ matrix.rid }})
+        run: |
+          dotnet publish src/FaroDiarioSE.Desktop/FaroDiarioSE.Desktop.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:DebugType=None \
+            -p:DebugSymbols=false \
+            -o publish/bundle
+
+      - name: Publish CLI (${{ matrix.rid }})
+        run: |
+          dotnet publish src/FaroDiarioSE.Cli/FaroDiarioSE.Cli.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:DebugType=None \
+            -p:DebugSymbols=false \
+            -o publish/bundle
+
+      - name: Package Windows archive
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item README.md, LICENSE -Destination publish/bundle/
+          Compress-Archive -Path publish/bundle/* -DestinationPath "dist/faro-diario-se-${{ steps.version.outputs.tag }}-${{ matrix.rid }}.zip" -Force
+
+      - name: Package Unix archive
+        if: matrix.ext == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp README.md LICENSE publish/bundle/
+          chmod +x publish/bundle/faro-diario-se publish/bundle/faro-diario-se-cli
+          tar -czf "dist/faro-diario-se-${{ steps.version.outputs.tag }}-${{ matrix.rid }}.tar.gz" -C publish/bundle .
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.rid }}
+          path: dist/*
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Resolve release tag
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Faro Diário SE ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ## Faro Diário SE ${{ steps.version.outputs.tag }}
+
+            Gerador multiplataforma de PDF pesquisável do **Diário Oficial do Estado de Sergipe (IOSE)** com revisão automática e correção em caso de erros.
+
+            ### Downloads
+            - **Windows (x64)**: `faro-diario-se-${{ steps.version.outputs.tag }}-win-x64.zip` — basta extrair e executar `faro-diario-se.exe` (usa OCR nativo do Windows `pt-BR`).
+            - **macOS Apple Silicon (M1/M2/M3/M4)**: `faro-diario-se-${{ steps.version.outputs.tag }}-osx-arm64.tar.gz` — requer `brew install tesseract tesseract-lang`.
+            - **macOS Intel (x64)**: `faro-diario-se-${{ steps.version.outputs.tag }}-osx-x64.tar.gz` — requer `brew install tesseract tesseract-lang`.
+            - **Linux (x64)**: `faro-diario-se-${{ steps.version.outputs.tag }}-linux-x64.tar.gz` — requer `sudo apt install tesseract-ocr tesseract-ocr-por`.
+
+            Cada pacote inclui a interface gráfica (`faro-diario-se`) e a versão de linha de comando (`faro-diario-se-cli`).
+          files: artifacts/*
