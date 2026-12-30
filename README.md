@@ -1,6 +1,6 @@
 # Faro Diário SE
 
-O **Faro Diário SE** é uma ferramenta gratuita para **Web, Windows, macOS e Linux** que entra automaticamente no site do **Diário Oficial do Estado de Sergipe** ([iose.se.gov.br/diario-oficial](https://iose.se.gov.br/diario-oficial)), baixa todas as páginas da data que você escolher e cria um **arquivo PDF onde você pode pesquisar qualquer palavra (`Ctrl+F` / `Cmd+F`)**.
+O **Faro Diário SE** é uma ferramenta gratuita para **Web, Windows, macOS e Linux** que entra automaticamente no site do **Diário Oficial do Estado de Sergipe** ([iose.se.gov.br/diario-oficial](https://iose.se.gov.br/diario-oficial)), baixa todas as páginas do **dia, mês inteiro ou ano inteiro** que você escolher e cria **arquivos PDF onde você pode pesquisar qualquer palavra (`Ctrl+F` / `Cmd+F`)**.
 
 Ele mantém **a imagem original exatamente igual ao site** (mesma estrutura, colunas, tabelas, brasões — sem tirar nem adicionar nada visualmente), colocando o texto pesquisável de forma invisível exatamente em cima de cada palavra da página. Depois de gerar o PDF, o próprio sistema **revisa todas as páginas automaticamente** e, se detectar qualquer erro, refaz o processo até o arquivo ficar aprovado sem erros.
 
@@ -8,23 +8,28 @@ Ele mantém **a imagem original exatamente igual ao site** (mesma estrutura, col
 
 ## Escolha como prefere usar (Web vs. Computador)
 
-| Forma de uso | Precisa instalar? | Velocidade (edição de 26 págs.) | Quando escolher |
+| Forma de uso | Precisa instalar? | Velocidade (1 dia — ~26 págs.) | Mês inteiro / Ano inteiro |
 | :--- | :--- | :--- | :--- |
-| **[Versão Web (no navegador)](https://0Batataaa0.github.io/faro-diario-se/)** | **Não** — basta abrir o link | **~1 a 2 minutos** *(2 a 4 s/página)* | Quer praticidade imediata, usar em qualquer PC/celular ou não quer instalar nada |
-| **[App Desktop (Windows / Mac / Linux)](https://github.com/0Batataaa0/faro-diario-se/releases/latest)** | Sim (baixar e extrair) | **~15 segundos no Windows** *(OCR nativo)* / ~1 min no Mac/Linux | Usa com frequência no dia a dia e quer máxima velocidade |
+| **[Versão Web (no navegador)](https://0Batataaa0.github.io/faro-diario-se/)** | **Não** — basta abrir o link | **~1 a 2 minutos** *(2 a 4 s/página)* | **⚠ Pode levar horas** (30 min–1 h por mês; várias horas por ano) |
+| **[App Desktop (Windows / Mac / Linux)](https://github.com/0Batataaa0/faro-diario-se/releases/latest)** | Sim (baixar e extrair) | **~15 segundos no Windows** *(OCR nativo)* / ~1 min no Mac/Linux | **Recomendado!** Muito mais rápido e organiza os PDFs em pastas `Ano/Ano-Mês` |
 
-> **Por que a versão Web demora um pouco mais?** Porque, para ser 100% gratuita e sem servidor externo, o reconhecimento de texto (OCR) roda dentro do seu próprio navegador (em WebAssembly). Já o aplicativo para Windows usa o motor OCR nativo do próprio Windows, que é várias vezes mais rápido.
+> **Por que a versão Web demora mais?** Porque, para ser 100% gratuita e sem servidor externo, o reconhecimento de texto (OCR) roda dentro do seu próprio navegador (em WebAssembly). Já o aplicativo para Windows usa o motor OCR nativo do próprio Windows, que é várias vezes mais rápido.
 
 ---
 
 ## Opção 1 — Usar direto pela Web (Mais fácil, sem instalar nada!)
 
 1. Clique aqui para abrir o site: **[https://0Batataaa0.github.io/faro-diario-se/](https://0Batataaa0.github.io/faro-diario-se/)**
-2. Escolha a **Data da Edição** (ou clique em **Última Disponível**).
-3. Clique em **Buscar Edições** e deixe marcada a edição que deseja (Principal e/ou Suplemento).
+2. Escolha o período em **1. Escolha o Período**:
+   - **Dia específico** (ou clique em **Última Disponível**);
+   - **Mês inteiro** (escolha o mês e o ano);
+   - **Ano inteiro** (escolha o ano).
+3. Clique em **Buscar Edições** e deixe marcadas as edições que deseja baixar.
 4. Clique em **Gerar e Revisar PDF** e aguarde a barra chegar a 100%.
    *(Na primeira vez, o navegador baixa o dicionário de português uma única vez; depois fica salvo em cache.)*
 5. Assim que a revisão aprovar sem erros, o PDF pesquisável será baixado automaticamente para o seu computador!
+
+> **⚠ Atenção para Mês inteiro ou Ano inteiro na Web:** essas opções podem gerar **horas de processamento contínuo** no navegador e exigem manter a aba aberta sem suspender o computador. Para baixar meses ou anos completos, recomendamos usar o **App Desktop** abaixo.
 
 ---
 
@@ -98,6 +103,7 @@ Depois de abrir o PDF gerado (no Chrome, Edge, Adobe Reader, Preview do Mac ou q
 ## Perguntas Frequentes (Ajuda)
 
 - **"Nenhuma edição encontrada na data selecionada"**: o Diário Oficial de Sergipe normalmente não é publicado em sábados, domingos e feriados. Tente um dia útil ou clique em **Última Disponível**.
+- **"Onde ficam salvos os PDFs quando baixo o mês ou ano inteiro no App Desktop?"**: dentro da pasta escolhida, o aplicativo organiza automaticamente em subpastas no formato `Ano/Ano-Mês` (por exemplo: `Documentos/FaroDiarioSE/2026/2026-12/`).
 - **"O arquivo gerado altera alguma coisa do jornal oficial?"**: **Não!** Cada página do PDF contém a imagem original exata do portal IOSE; o texto pesquisável fica em uma camada 100% invisível alinhada sobre as palavras da imagem.
 
 ---
@@ -110,8 +116,14 @@ Cada pacote da Release também inclui a ferramenta de linha de comando `faro-dia
 # Gerar e revisar a última edição publicada
 ./faro-diario-se-cli --latest
 
-# Escolher uma data específica e pasta de destino
-./faro-diario-se-cli --date 2026-12-28 --out ./pdfs --max-attempts 5
+# Baixar um dia específico
+./faro-diario-se-cli --date 2026-12-28 --out ./pdfs
+
+# Baixar o mês inteiro (organizado em subpastas Ano/Ano-Mês)
+./faro-diario-se-cli --month 2026-12 --out ./pdfs
+
+# Baixar o ano inteiro
+./faro-diario-se-cli --year 2026 --out ./pdfs
 ```
 
 ### Compilar a partir do código-fonte (.NET 8 SDK)
@@ -121,6 +133,25 @@ cd faro-diario-se
 dotnet build FaroDiarioSE.sln -c Release
 dotnet run --project src/FaroDiarioSE.Desktop/FaroDiarioSE.Desktop.csproj
 ```
+
+---
+
+## Encontrou um erro ou tem uma sugestão? (Como abrir uma Issue)
+
+Qualquer pessoa pode avisar sobre um problema (bug) ou enviar ideias de melhoria direto pelo GitHub — é gratuito e leva menos de 1 minuto:
+
+1. Clique neste link direto: **[Abrir uma nova Issue (Bug ou Sugestão)](https://github.com/0Batataaa0/faro-diario-se/issues/new)**
+   *(Se ainda não tiver conta no GitHub, clique em **Create an account** para criar uma conta gratuita rapidamente.)*
+2. No campo **Title (Título)**, escreva um resumo curto. Exemplos:
+   - `[Bug] Erro ao baixar a edição do dia 15/12/2026`
+   - `[Sugestão] Adicionar botão para unir todos os PDFs do mês em um único arquivo`
+3. No campo **Description (Descrição)**, conte o que aconteceu ou o que gostaria de melhorar. Se for um erro, ajuda muito informar:
+   - Se estava usando a **Versão Web**, **Windows**, **Mac** ou **Linux**;
+   - Qual **data / mês / ano** escolheu;
+   - A mensagem de erro que apareceu (você pode copiar do quadro de log ou colar um print da tela direto na caixa de texto).
+4. Clique no botão verde **Create / Submit new issue** para enviar!
+
+---
 
 ## Licença
 Distribuído sob a licença **MIT** ([LICENSE](LICENSE)).

@@ -5,6 +5,8 @@ using FaroDiarioSE.Core.Services;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 string? dateArg = null;
+string? monthArg = null;
+string? yearArg = null;
 string? outDir = null;
 int maxAttempts = 5;
 bool highRes = true;
@@ -17,6 +19,12 @@ for (int i = 0; i < args.Length; i++)
         case "--date":
         case "-d":
             if (i + 1 < args.Length) dateArg = args[++i];
+            break;
+        case "--month":
+            if (i + 1 < args.Length) monthArg = args[++i];
+            break;
+        case "--year":
+            if (i + 1 < args.Length) yearArg = args[++i];
             break;
         case "--out":
         case "-o":
@@ -45,27 +53,62 @@ var pipeline = new DiarioPipelineService(api, ocr, new SearchablePdfGenerator(),
 
 Console.WriteLine($"Faro Diário SE CLI | Motor OCR: {ocr.EngineName} ({ocr.ActiveLanguageTag})");
 
-DateOnly targetDate;
-if (latestFlag || string.IsNullOrWhiteSpace(dateArg))
+List<EditionInfo> editions;
+bool organizeBySubfolder = false;
+
+if (!string.IsNullOrWhiteSpace(yearArg))
 {
-    var latest = await api.GetLatestAvailableDateAsync();
-    if (latest is null)
+    if (!int.TryParse(yearArg, out var year) || year < 1990 || year > 2100)
     {
-        Console.Error.WriteLine("Erro: não foi possível consultar a última edição disponível no portal IOSE.");
+        Console.Error.WriteLine($"Ano inválido: '{yearArg}'. Use YYYY (ex.: 2026).");
         return 1;
     }
-    targetDate = latest.Value;
+    organizeBySubfolder = true;
+    Console.WriteLine($"Consultando todas as edições do ano {year}...");
+    var scanProgress = new Progress<(int Checked, int Total, int Found)>(p =>
+        Console.Write($"\rConsultando dias: {p.Checked}/{p.Total} • {p.Found} edição(ões) encontrada(s)...   "));
+    editions = await api.GetEditionsByYearAsync(year, scanProgress);
+    Console.WriteLine();
 }
-else if (!DateOnly.TryParseExact(dateArg, new[] { "yyyy-MM-dd", "dd/MM/yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out targetDate))
+else if (!string.IsNullOrWhiteSpace(monthArg))
 {
-    Console.Error.WriteLine($"Data inválida: '{dateArg}'. Use YYYY-MM-DD ou DD/MM/YYYY.");
-    return 1;
+    if (!DateOnly.TryParseExact(monthArg + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var monthStart))
+    {
+        Console.Error.WriteLine($"Mês inválido: '{monthArg}'. Use YYYY-MM (ex.: 2026-12).");
+        return 1;
+    }
+    organizeBySubfolder = true;
+    Console.WriteLine($"Consultando todas as edições de {monthStart:MM/yyyy}...");
+    var scanProgress = new Progress<(int Checked, int Total, int Found)>(p =>
+        Console.Write($"\rConsultando dias: {p.Checked}/{p.Total} • {p.Found} edição(ões) encontrada(s)...   "));
+    editions = await api.GetEditionsByMonthAsync(monthStart.Year, monthStart.Month, scanProgress);
+    Console.WriteLine();
+}
+else
+{
+    DateOnly targetDate;
+    if (latestFlag || string.IsNullOrWhiteSpace(dateArg))
+    {
+        var latest = await api.GetLatestAvailableDateAsync();
+        if (latest is null)
+        {
+            Console.Error.WriteLine("Erro: não foi possível consultar a última edição disponível no portal IOSE.");
+            return 1;
+        }
+        targetDate = latest.Value;
+    }
+    else if (!DateOnly.TryParseExact(dateArg, new[] { "yyyy-MM-dd", "dd/MM/yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out targetDate))
+    {
+        Console.Error.WriteLine($"Data inválida: '{dateArg}'. Use YYYY-MM-DD ou DD/MM/YYYY.");
+        return 1;
+    }
+
+    editions = await api.GetEditionsByDateAsync(targetDate);
 }
 
-var editions = await api.GetEditionsByDateAsync(targetDate);
 if (editions.Count == 0)
 {
-    Console.WriteLine($"Nenhuma edição encontrada para {targetDate:dd/MM/yyyy}.");
+    Console.WriteLine("Nenhuma edição encontrada para o período informado.");
     return 0;
 }
 
@@ -74,9 +117,8 @@ outDir ??= Path.Combine(
     "FaroDiarioSE");
 Directory.CreateDirectory(outDir);
 
-Console.WriteLine($"Encontrada(s) {editions.Count} edição(ões) em {targetDate:dd/MM/yyyy}:");
-foreach (var e in editions)
-    Console.WriteLine($"  - {e.DisplayTitle} (ID {e.Id})");
+int totalPages = editions.Sum(e => e.PageCount);
+Console.WriteLine($"Encontrada(s) {editions.Count} edição(ões) ({totalPages:N0} páginas no total).");
 
 var options = new PipelineOptions
 {
@@ -85,10 +127,16 @@ var options = new PipelineOptions
 };
 
 bool allSucceeded = true;
-foreach (var edition in editions)
+for (int i = 0; i < editions.Count; i++)
 {
-    var outputPdf = Path.Combine(outDir, edition.SuggestedFileName);
-    Console.WriteLine($"\nProcessando: {edition.DisplayTitle}");
+    var edition = editions[i];
+    var targetDir = organizeBySubfolder
+        ? Path.Combine(outDir, edition.Date.ToString("yyyy"), edition.Date.ToString("yyyy-MM"))
+        : outDir;
+    Directory.CreateDirectory(targetDir);
+
+    var outputPdf = Path.Combine(targetDir, edition.SuggestedFileName);
+    Console.WriteLine($"\n[{i + 1}/{editions.Count}] Processando: {edition.DateFormatted} — {edition.DisplayTitle}");
     Console.WriteLine($"Saída: {outputPdf}");
 
     var progress = new Progress<PipelineProgress>(p =>
@@ -114,7 +162,9 @@ static void PrintHelp()
       faro-diario-se-cli [opções]
 
     Opções:
-      -d, --date <DATA>          Data da edição (YYYY-MM-DD ou DD/MM/YYYY). Padrão: última disponível.
+      -d, --date <DATA>          Data específica (YYYY-MM-DD ou DD/MM/YYYY). Padrão: última disponível.
+          --month <YYYY-MM>      Baixa e processa todas as edições do mês (ex.: --month 2026-12).
+          --year <YYYY>          Baixa e processa todas as edições do ano (ex.: --year 2026).
           --latest               Usa a data mais recente publicada no portal IOSE.
       -o, --out <PASTA>          Pasta de saída dos PDFs. Padrão: Documentos/FaroDiarioSE.
       -m, --max-attempts <N>     Máximo de tentativas de revisão/correção automática (padrão: 5).

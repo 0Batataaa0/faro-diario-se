@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -9,12 +10,30 @@ using FaroDiarioSE.Core.Services;
 
 namespace FaroDiarioSE.Desktop;
 
-public sealed class SelectableEditionItem
+public sealed class SelectableEditionItem : INotifyPropertyChanged
 {
+    private bool _isSelected = true;
+
     public EditionInfo Edition { get; init; } = new();
-    public bool IsSelected { get; set; } = true;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected != value)
+            {
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            }
+        }
+    }
+
+    public string DateTag => $"[{Edition.DateFormatted}]";
     public string DisplayTitle => Edition.DisplayTitle;
     public string FileNameHint => $"→ {Edition.SuggestedFileName}";
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 public partial class MainWindow : Window
@@ -26,6 +45,7 @@ public partial class MainWindow : Window
 
     private CancellationTokenSource? _cts;
     private string? _lastGeneratedPdfPath;
+    private bool _isBatchMode;
 
     public MainWindow()
     {
@@ -37,6 +57,10 @@ public partial class MainWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "FaroDiarioSE");
         OutputFolderTextBox.Text = defaultDir;
+
+        var today = DateTime.Today;
+        MonthComboBox.SelectedIndex = today.Month - 1;
+        YearNumericUpDown.Value = today.Year;
 
         try
         {
@@ -64,14 +88,29 @@ public partial class MainWindow : Window
         await LoadLatestDateAndEditionsAsync();
     }
 
+    private void PeriodModeComboBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DayPickerPanel is null || MonthYearPanel is null || MonthComboBox is null || BatchInfoBanner is null)
+            return;
+
+        int mode = PeriodModeComboBox.SelectedIndex;
+        DayPickerPanel.IsVisible = mode == 0;
+        MonthYearPanel.IsVisible = mode == 1 || mode == 2;
+        MonthComboBox.IsVisible = mode == 1;
+        BatchInfoBanner.IsVisible = mode == 1 || mode == 2;
+    }
+
     private async Task LoadLatestDateAndEditionsAsync()
     {
+        PeriodModeComboBox.SelectedIndex = 0;
         SetBusy(true, "Consultando última edição disponível...");
         try
         {
             var latest = await _apiClient.GetLatestAvailableDateAsync();
             var targetDate = latest ?? DateOnly.FromDateTime(DateTime.Today);
             EditionDatePicker.SelectedDate = targetDate.ToDateTime(TimeOnly.MinValue);
+            MonthComboBox.SelectedIndex = targetDate.Month - 1;
+            YearNumericUpDown.Value = targetDate.Year;
             await FetchEditionsForDateAsync(targetDate);
         }
         catch (Exception ex)
@@ -93,24 +132,50 @@ public partial class MainWindow : Window
 
     private async void SearchDateButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (EditionDatePicker.SelectedDate is not DateTime dt)
-        {
-            ProgressStatusText.Text = "Selecione uma data primeiro.";
-            return;
-        }
-
+        int mode = PeriodModeComboBox.SelectedIndex;
+        _cts = new CancellationTokenSource();
         SetBusy(true, "Buscando edições no site da IOSE...");
+
         try
         {
-            await FetchEditionsForDateAsync(DateOnly.FromDateTime(dt));
+            if (mode == 0)
+            {
+                if (EditionDatePicker.SelectedDate is not DateTime dt)
+                {
+                    ProgressStatusText.Text = "Selecione uma data primeiro.";
+                    return;
+                }
+                _isBatchMode = false;
+                await FetchEditionsForDateAsync(DateOnly.FromDateTime(dt), _cts.Token);
+            }
+            else if (mode == 1)
+            {
+                int year = (int)(YearNumericUpDown.Value ?? DateTime.Today.Year);
+                int month = Math.Clamp(MonthComboBox.SelectedIndex + 1, 1, 12);
+                _isBatchMode = true;
+                await FetchEditionsForMonthAsync(year, month, _cts.Token);
+            }
+            else
+            {
+                int year = (int)(YearNumericUpDown.Value ?? DateTime.Today.Year);
+                _isBatchMode = true;
+                await FetchEditionsForYearAsync(year, _cts.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            DateStatusText.Text = "Busca cancelada.";
+            AppendLog("[CANCELADO] Busca de edições cancelada pelo usuário.");
         }
         finally
         {
+            _cts?.Dispose();
+            _cts = null;
             SetBusy(false, "Pronto.");
         }
     }
 
-    private async Task FetchEditionsForDateAsync(DateOnly date)
+    private async Task FetchEditionsForDateAsync(DateOnly date, CancellationToken ct = default)
     {
         _editions.Clear();
         DateStatusText.Text = $"Consultando {date:dd/MM/yyyy}...";
@@ -118,27 +183,109 @@ public partial class MainWindow : Window
 
         try
         {
-            var found = await _apiClient.GetEditionsByDateAsync(date);
-            if (found.Count == 0)
-            {
-                DateStatusText.Text = $"Nenhuma edição encontrada em {date:dd/MM/yyyy}.";
-                AppendLog($"Nenhuma edição publicada em {date:dd/MM/yyyy}.");
-                return;
-            }
-
-            foreach (var ed in found)
-            {
-                _editions.Add(new SelectableEditionItem { Edition = ed, IsSelected = true });
-                AppendLog($"  • Encontrada: {ed.DisplayTitle} (ID {ed.Id})");
-            }
-
-            DateStatusText.Text = $"{found.Count} edição(ões) encontrada(s) em {date:dd/MM/yyyy}.";
+            var found = await _apiClient.GetEditionsByDateAsync(date, ct);
+            PopulateEditions(found, $"{date:dd/MM/yyyy}");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             DateStatusText.Text = "Erro ao consultar o site da IOSE.";
             AppendLog($"[ERRO] Falha ao consultar edições: {ex.Message}");
         }
+    }
+
+    private async Task FetchEditionsForMonthAsync(int year, int month, CancellationToken ct)
+    {
+        _editions.Clear();
+        var label = $"{month:D2}/{year}";
+        DateStatusText.Text = $"Consultando dias de {label}...";
+        AppendLog($"Consultando todas as edições publicadas no mês {label}...");
+
+        var progress = new Progress<(int CheckedDays, int TotalDays, int FoundEditions)>(p =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                MainProgressBar.Value = 100.0 * p.CheckedDays / Math.Max(1, p.TotalDays);
+                DateStatusText.Text = $"Consultando {p.CheckedDays}/{p.TotalDays} dias ({p.FoundEditions} edições)...";
+            });
+        });
+
+        try
+        {
+            var found = await _apiClient.GetEditionsByMonthAsync(year, month, progress, ct);
+            PopulateEditions(found, $"mês {label}");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            DateStatusText.Text = "Erro ao consultar o mês no site da IOSE.";
+            AppendLog($"[ERRO] Falha ao consultar mês {label}: {ex.Message}");
+        }
+        finally
+        {
+            MainProgressBar.Value = 0;
+        }
+    }
+
+    private async Task FetchEditionsForYearAsync(int year, CancellationToken ct)
+    {
+        _editions.Clear();
+        DateStatusText.Text = $"Consultando dias do ano {year}...";
+        AppendLog($"Consultando todas as edições publicadas no ano {year} (pode levar alguns segundos)...");
+
+        var progress = new Progress<(int CheckedDays, int TotalDays, int FoundEditions)>(p =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                MainProgressBar.Value = 100.0 * p.CheckedDays / Math.Max(1, p.TotalDays);
+                DateStatusText.Text = $"Consultando {p.CheckedDays}/{p.TotalDays} dias ({p.FoundEditions} edições)...";
+            });
+        });
+
+        try
+        {
+            var found = await _apiClient.GetEditionsByYearAsync(year, progress, ct);
+            PopulateEditions(found, $"ano {year}");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            DateStatusText.Text = "Erro ao consultar o ano no site da IOSE.";
+            AppendLog($"[ERRO] Falha ao consultar ano {year}: {ex.Message}");
+        }
+        finally
+        {
+            MainProgressBar.Value = 0;
+        }
+    }
+
+    private void PopulateEditions(List<EditionInfo> found, string periodLabel)
+    {
+        _editions.Clear();
+        if (found.Count == 0)
+        {
+            DateStatusText.Text = $"Nenhuma edição encontrada em {periodLabel}.";
+            EditionsHeaderText.Text = "Edições encontradas para o período selecionado";
+            AppendLog($"Nenhuma edição publicada em {periodLabel}.");
+            return;
+        }
+
+        foreach (var ed in found)
+            _editions.Add(new SelectableEditionItem { Edition = ed, IsSelected = true });
+
+        int totalPages = found.Sum(e => e.PageCount);
+        DateStatusText.Text = $"{found.Count} edição(ões) • {totalPages:N0} páginas em {periodLabel}.";
+        EditionsHeaderText.Text = $"Edições encontradas ({found.Count} edições • {totalPages:N0} páginas no total)";
+        AppendLog($"Encontradas {found.Count} edição(ões) ({totalPages:N0} páginas) em {periodLabel}.");
+    }
+
+    private void SelectAllButton_Click(object? sender, RoutedEventArgs e)
+    {
+        foreach (var item in _editions)
+            item.IsSelected = true;
+    }
+
+    private void UnselectAllButton_Click(object? sender, RoutedEventArgs e)
+    {
+        foreach (var item in _editions)
+            item.IsSelected = false;
     }
 
     private async void BrowseFolderButton_Click(object? sender, RoutedEventArgs e)
@@ -208,10 +355,15 @@ public partial class MainWindow : Window
             for (int idx = 0; idx < selected.Count; idx++)
             {
                 var edition = selected[idx];
-                var outputPath = Path.Combine(outputDir, edition.SuggestedFileName);
+                var targetDir = _isBatchMode
+                    ? Path.Combine(outputDir, edition.Date.ToString("yyyy"), edition.Date.ToString("yyyy-MM"))
+                    : outputDir;
+                Directory.CreateDirectory(targetDir);
+
+                var outputPath = Path.Combine(targetDir, edition.SuggestedFileName);
 
                 AppendLog(new string('─', 64));
-                AppendLog($"[{idx + 1}/{selected.Count}] Iniciando: {edition.DisplayTitle}");
+                AppendLog($"[{idx + 1}/{selected.Count}] Iniciando ({edition.DateFormatted}): {edition.DisplayTitle}");
                 AppendLog($"Destino: {outputPath}");
 
                 var progress = new Progress<PipelineProgress>(p =>
@@ -220,7 +372,7 @@ public partial class MainWindow : Window
                     {
                         double overall = ((idx * 100.0) + p.OverallPercent) / selected.Count;
                         MainProgressBar.Value = Math.Clamp(overall, 0, 100);
-                        ProgressStatusText.Text = p.Message;
+                        ProgressStatusText.Text = $"[{idx + 1}/{selected.Count}] {p.Message}";
                         AppendLog($"[{p.Stage}] {p.Message}");
                     });
                 });
@@ -303,9 +455,14 @@ public partial class MainWindow : Window
 
     private void SetBusy(bool busy, string status)
     {
+        PeriodModeComboBox.IsEnabled = !busy;
         EditionDatePicker.IsEnabled = !busy;
+        MonthComboBox.IsEnabled = !busy;
+        YearNumericUpDown.IsEnabled = !busy;
         SearchDateButton.IsEnabled = !busy;
         LatestDateButton.IsEnabled = !busy;
+        SelectAllButton.IsEnabled = !busy;
+        UnselectAllButton.IsEnabled = !busy;
         EditionsListBox.IsEnabled = !busy;
         OutputFolderTextBox.IsEnabled = !busy;
         BrowseFolderButton.IsEnabled = !busy;

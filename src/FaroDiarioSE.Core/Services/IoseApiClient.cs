@@ -85,6 +85,92 @@ public sealed class IoseApiClient : IDisposable
             .ToList();
     }
 
+    public Task<List<EditionInfo>> GetEditionsByMonthAsync(
+        int year,
+        int month,
+        IProgress<(int CheckedDays, int TotalDays, int FoundEditions)>? progress = null,
+        CancellationToken ct = default)
+    {
+        var start = new DateOnly(year, month, 1);
+        var end = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (end > today)
+            end = today;
+
+        return GetEditionsByDateRangeAsync(start, end, progress, ct);
+    }
+
+    public Task<List<EditionInfo>> GetEditionsByYearAsync(
+        int year,
+        IProgress<(int CheckedDays, int TotalDays, int FoundEditions)>? progress = null,
+        CancellationToken ct = default)
+    {
+        var start = new DateOnly(year, 1, 1);
+        var end = new DateOnly(year, 12, 31);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (end > today)
+            end = today;
+
+        return GetEditionsByDateRangeAsync(start, end, progress, ct);
+    }
+
+    public async Task<List<EditionInfo>> GetEditionsByDateRangeAsync(
+        DateOnly startDate,
+        DateOnly endDate,
+        IProgress<(int CheckedDays, int TotalDays, int FoundEditions)>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (endDate < startDate)
+            return new List<EditionInfo>();
+
+        var dates = new List<DateOnly>();
+        for (var d = startDate; d <= endDate; d = d.AddDays(1))
+            dates.Add(d);
+
+        int totalDays = dates.Count;
+        int checkedDays = 0;
+        var foundBag = new System.Collections.Concurrent.ConcurrentBag<EditionInfo>();
+        using var semaphore = new SemaphoreSlim(8);
+
+        var tasks = dates.Select(async date =>
+        {
+            await semaphore.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                try
+                {
+                    var dayEditions = await GetEditionsByDateAsync(date, ct).ConfigureAwait(false);
+                    foreach (var ed in dayEditions)
+                        foundBag.Add(ed);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Skip transient single-day lookup failure while scanning a range
+                }
+
+                int done = Interlocked.Increment(ref checkedDays);
+                if (done == totalDays || done % 3 == 0 || totalDays <= 31)
+                {
+                    progress?.Report((done, totalDays, foundBag.Count));
+                }
+            }
+            finally
+            {
+                semaphore.Release();
+            }
+        });
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        return foundBag
+            .GroupBy(e => e.Id)
+            .Select(g => g.First())
+            .OrderBy(e => e.Date)
+            .ThenBy(e => e.IsSupplement ? 1 : 0)
+            .ThenBy(e => e.Id)
+            .ToList();
+    }
+
     public async Task<DateOnly?> GetLatestAvailableDateAsync(CancellationToken ct = default)
     {
         var url = $"{BaseUrl}/apifront/portal/edicoes/ultimas_edicoes.json?subtheme=false";

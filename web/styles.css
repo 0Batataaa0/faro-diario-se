@@ -118,6 +118,26 @@ body {
   font-weight: 600;
 }
 
+.danger-banner {
+  margin-top: 12px;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  border-left: 4px solid #d97706;
+  border-radius: 8px;
+  padding: 12px 15px;
+  font-size: 0.88rem;
+  color: #92400e;
+}
+
+.danger-banner a {
+  color: #b45309;
+  font-weight: 700;
+}
+
+.hidden {
+  display: none !important;
+}
+
 .card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -143,6 +163,7 @@ body {
 }
 
 input[type="date"],
+input[type="number"],
 select {
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -209,6 +230,14 @@ select {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.edition-date-tag {
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 0.84rem;
 }
 
 .edition-item {

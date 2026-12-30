@@ -14,7 +14,7 @@
       <div class="hero-text">
         <h1>Faro Diário SE <span class="tag">Web</span></h1>
         <p>
-          Baixa todas as páginas do <strong>Diário Oficial do Estado de Sergipe (IOSE)</strong>, preserva a imagem original intacta, aplica OCR em português pesquisável (<code>Ctrl+F</code>) e revisa automaticamente até não haver erros.
+          Baixa todas as páginas do <strong>Diário Oficial do Estado de Sergipe (IOSE)</strong> por dia, mês ou ano, preserva a imagem original intacta, aplica OCR em português pesquisável (<code>Ctrl+F</code>) e revisa automaticamente até não haver erros.
         </p>
       </div>
       <div class="hero-actions">
@@ -27,26 +27,69 @@
 
     <section class="info-banner">
       <strong>Sobre o tempo de processamento:</strong>
-      Esta versão Web roda 100% no seu navegador (sem servidor), levando cerca de <strong>2 a 4 segundos por página</strong> (~1 a 2 minutos para uma edição de 26 páginas). Na primeira execução, o navegador baixa o dicionário de português (~10 MB) uma única vez. Para velocidade máxima (~15 segundos no Windows), use o <a href="https://github.com/0Batataaa0/faro-diario-se/releases/latest" target="_blank" rel="noopener">App Desktop nas Releases</a>.
+      Esta versão Web roda 100% no seu navegador (sem servidor), levando cerca de <strong>2 a 4 segundos por página</strong> (~1 a 2 minutos para uma edição de 26 páginas). Para velocidade máxima (~15 segundos no Windows), use o <a href="https://github.com/0Batataaa0/faro-diario-se/releases/latest" target="_blank" rel="noopener">App Desktop nas Releases</a>.
     </section>
 
-    <!-- Passo 1: Data -->
+    <!-- Passo 1: Período -->
     <section class="card">
-      <h2>1. Escolha a Data da Edição</h2>
+      <h2>1. Escolha o Período (Dia, Mês ou Ano)</h2>
       <div class="row wrap">
-        <label for="dateInput" class="sr-only">Data da edição</label>
-        <input type="date" id="dateInput" />
+        <label for="periodModeSelect" class="sr-only">Modo de período</label>
+        <select id="periodModeSelect">
+          <option value="day" selected>Dia específico</option>
+          <option value="month">Mês inteiro</option>
+          <option value="year">Ano inteiro</option>
+        </select>
+
+        <div id="dayPickerGroup" class="row">
+          <label for="dateInput" class="sr-only">Data da edição</label>
+          <input type="date" id="dateInput" />
+        </div>
+
+        <div id="monthYearGroup" class="row hidden">
+          <label for="monthSelect" class="sr-only">Mês</label>
+          <select id="monthSelect">
+            <option value="1">Janeiro</option>
+            <option value="2">Fevereiro</option>
+            <option value="3">Março</option>
+            <option value="4">Abril</option>
+            <option value="5">Maio</option>
+            <option value="6">Junho</option>
+            <option value="7">Julho</option>
+            <option value="8">Agosto</option>
+            <option value="9">Setembro</option>
+            <option value="10">Outubro</option>
+            <option value="11">Novembro</option>
+            <option value="12">Dezembro</option>
+          </select>
+          <label for="yearInput" class="sr-only">Ano</label>
+          <input type="number" id="yearInput" min="2000" max="2100" value="2026" style="width: 96px;" />
+        </div>
+
         <button id="searchDateBtn" class="btn primary">Buscar Edições</button>
         <button id="latestDateBtn" class="btn secondary">Última Disponível</button>
         <span id="dateStatus" class="status-muted">Carregando última edição publicada...</span>
+      </div>
+
+      <!-- Aviso forte para Mês / Ano na versão Web -->
+      <div id="batchWarningBanner" class="danger-banner hidden">
+        <strong>⚠ Atenção — Processamento longo (pode levar horas!):</strong>
+        Baixar o <strong>mês inteiro</strong> ou o <strong>ano inteiro</strong> pela versão Web pode gerar <strong>várias horas de processamento contínuo</strong> no navegador (um mês completo costuma levar de 30 minutos a 1 hora; um ano inteiro pode levar de 6 a 12+ horas), exigindo que esta aba fique aberta e o computador não entre em suspensão.
+        Para baixar meses ou anos inteiros muito mais rápido e sem risco de travar o navegador, recomendamos fortemente usar o <a href="https://github.com/0Batataaa0/faro-diario-se/releases/latest" target="_blank" rel="noopener">App Desktop (Windows, macOS e Linux)</a>.
       </div>
     </section>
 
     <!-- Passo 2: Edições -->
     <section class="card">
-      <h2>2. Edições Encontradas na Data</h2>
+      <div class="log-header">
+        <h2 id="editionsHeader">2. Edições Encontradas no Período</h2>
+        <div class="row">
+          <button id="selectAllBtn" class="btn small secondary">Marcar todas</button>
+          <button id="unselectAllBtn" class="btn small secondary">Desmarcar todas</button>
+        </div>
+      </div>
       <div id="editionsList" class="editions-list">
-        <p class="empty-msg">Selecione uma data e clique em "Buscar Edições".</p>
+        <p class="empty-msg">Selecione um período e clique em "Buscar Edições".</p>
       </div>
     </section>
 
@@ -71,7 +114,7 @@
       <div class="row wrap action-row">
         <button id="generateBtn" class="btn primary large">Gerar e Revisar PDF</button>
         <button id="cancelBtn" class="btn secondary" disabled>Cancelar</button>
-        <span id="progressStatus" class="progress-status">Pronto. Escolha uma data para começar.</span>
+        <span id="progressStatus" class="progress-status">Pronto. Escolha um período para começar.</span>
       </div>
 
       <div class="progress-track">

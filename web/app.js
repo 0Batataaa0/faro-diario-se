@@ -7,10 +7,19 @@ const IOSE_BASE = "https://iose.se.gov.br";
 const TARGET_PAGE_WIDTH_PT = 595.28;
 
 // DOM Elements
+const periodModeSelect = document.getElementById("periodModeSelect");
+const dayPickerGroup = document.getElementById("dayPickerGroup");
+const monthYearGroup = document.getElementById("monthYearGroup");
 const dateInput = document.getElementById("dateInput");
+const monthSelect = document.getElementById("monthSelect");
+const yearInput = document.getElementById("yearInput");
+const batchWarningBanner = document.getElementById("batchWarningBanner");
 const searchDateBtn = document.getElementById("searchDateBtn");
 const latestDateBtn = document.getElementById("latestDateBtn");
 const dateStatus = document.getElementById("dateStatus");
+const editionsHeader = document.getElementById("editionsHeader");
+const selectAllBtn = document.getElementById("selectAllBtn");
+const unselectAllBtn = document.getElementById("unselectAllBtn");
 const editionsList = document.getElementById("editionsList");
 const highResCheckbox = document.getElementById("highResCheckbox");
 const maxAttemptsSelect = document.getElementById("maxAttemptsSelect");
@@ -38,16 +47,29 @@ function setProgress(pct, text) {
 }
 
 function setBusy(busy) {
+  periodModeSelect.disabled = busy;
   dateInput.disabled = busy;
+  monthSelect.disabled = busy;
+  yearInput.disabled = busy;
   searchDateBtn.disabled = busy;
   latestDateBtn.disabled = busy;
+  selectAllBtn.disabled = busy;
+  unselectAllBtn.disabled = busy;
   highResCheckbox.disabled = busy;
   maxAttemptsSelect.disabled = busy;
   generateBtn.disabled = busy;
-  cancelBtn.disabled = !busy;
+  cancelBtn.disabled = !busy || !abortController;
   for (const cb of editionsList.querySelectorAll("input[type=checkbox]")) {
     cb.disabled = busy;
   }
+}
+
+function updatePeriodModeUI() {
+  const mode = periodModeSelect.value;
+  dayPickerGroup.classList.toggle("hidden", mode !== "day");
+  monthYearGroup.classList.toggle("hidden", mode === "day");
+  monthSelect.classList.toggle("hidden", mode !== "month");
+  batchWarningBanner.classList.toggle("hidden", mode === "day");
 }
 
 // --- IOSE API Client ---
@@ -63,8 +85,8 @@ async function getLatestAvailableDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function getEditionsByDate(isoDate) {
-  const res = await fetch(`${IOSE_BASE}/apifront/portal/edicoes/edicoes_from_data/${isoDate}.json`);
+async function getEditionsByDate(isoDate, signal) {
+  const res = await fetch(`${IOSE_BASE}/apifront/portal/edicoes/edicoes_from_data/${isoDate}.json`, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status} ao consultar data ${isoDate}`);
   const data = await res.json();
   if (!data || data.erro || !Array.isArray(data.itens) || data.itens.length === 0) {
@@ -102,8 +124,56 @@ async function getEditionsByDate(isoDate) {
     .sort((a, b) => (a.isSupplement ? 1 : 0) - (b.isSupplement ? 1 : 0) || a.id - b.id);
 }
 
-async function getEditionPages(editionId) {
-  const res = await fetch(`${IOSE_BASE}/apifront/portal/edicoes/edicao_imagens/${editionId}`);
+async function getEditionsByDateRange(startDate, endDate, signal, onProgress) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const clampedEnd = endDate > today ? today : endDate;
+
+  const dates = [];
+  for (let d = new Date(startDate); d <= clampedEnd; d.setDate(d.getDate() + 1)) {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    dates.push(`${yyyy}-${mm}-${dd}`);
+  }
+
+  const total = dates.length;
+  let checked = 0;
+  const foundMap = new Map();
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < dates.length) {
+      if (signal.aborted) throw new DOMException("Cancelado", "AbortError");
+      const iso = dates[cursor++];
+      try {
+        const list = await getEditionsByDate(iso, signal);
+        for (const ed of list) {
+          foundMap.set(ed.id, ed);
+        }
+      } catch (err) {
+        if (err.name === "AbortError") throw err;
+      }
+      checked++;
+      if (checked === total || checked % 3 === 0 || total <= 31) {
+        onProgress?.(checked, total, foundMap.size);
+      }
+    }
+  }
+
+  const concurrency = Math.min(8, Math.max(1, dates.length));
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  return [...foundMap.values()].sort(
+    (a, b) =>
+      a.isoDate.localeCompare(b.isoDate) ||
+      (a.isSupplement ? 1 : 0) - (b.isSupplement ? 1 : 0) ||
+      a.id - b.id
+  );
+}
+
+async function getEditionPages(editionId, signal) {
+  const res = await fetch(`${IOSE_BASE}/apifront/portal/edicoes/edicao_imagens/${editionId}`, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status} ao listar páginas da edição ${editionId}`);
   const data = await res.json();
   if (!data || data.erro || !Array.isArray(data.itens)) return [];
@@ -243,7 +313,6 @@ async function runOcrOnPage(pageImg, enhanceForRetry) {
 
 // --- Searchable PDF Generator (pdf-lib) ---
 function sanitizeWinAnsi(str) {
-  // Replace common typographic punctuation and strip characters unsupported by WinAnsi
   const mapped = str
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
@@ -277,7 +346,6 @@ async function generateSearchablePdf(edition, orderedImages, ocrByPage, signal) 
     const pageHeight = pageWidth * (img.height / Math.max(1, img.width));
     const page = pdfDoc.addPage([pageWidth, pageHeight]);
 
-    // 1. Original image preserved 100% intact
     const embeddedImg =
       img.mime === "image/png"
         ? await pdfDoc.embedPng(img.bytes)
@@ -290,7 +358,6 @@ async function generateSearchablePdf(edition, orderedImages, ocrByPage, signal) 
       height: pageHeight,
     });
 
-    // 2. Invisible searchable text layer aligned word-by-word
     const ocr = ocrByPage.get(img.pageNumber);
     if (ocr && ocr.words.length > 0) {
       const scaleX = pageWidth / Math.max(1, ocr.imageWidth);
@@ -303,7 +370,6 @@ async function generateSearchablePdf(edition, orderedImages, ocrByPage, signal) 
         const wordX = word.x * scaleX;
         const wordH = Math.max(4, word.height * scaleY);
         const fontSize = Math.max(4, Math.min(48, wordH * 0.85));
-        // PDF origin is bottom-left; image origin is top-left
         const baselineY = Math.max(0, pageHeight - (word.y + word.height * 0.82) * scaleY);
 
         try {
@@ -421,13 +487,14 @@ async function reviewPdf(pdfBytes, expectedPages, ocrByPage) {
 async function processEdition(edition, options, signal, idx, totalEditions) {
   const baseOffset = (idx / totalEditions) * 100;
   const span = 100 / totalEditions;
+  const prefix = totalEditions > 1 ? `[${idx + 1}/${totalEditions}] ` : "";
   const report = (localPct, msg) => {
-    setProgress(baseOffset + (localPct / 100) * span, msg);
-    log(msg);
+    setProgress(baseOffset + (localPct / 100) * span, `${prefix}${msg}`);
+    log(`${prefix}${msg}`);
   };
 
   report(2, `Consultando páginas da edição ${edition.numero} (ID ${edition.id})...`);
-  let pageNumbers = await getEditionPages(edition.id);
+  let pageNumbers = await getEditionPages(edition.id, signal);
   if (pageNumbers.length === 0 && edition.paginas > 0) {
     pageNumbers = Array.from({ length: edition.paginas }, (_, i) => i + 1);
   }
@@ -437,7 +504,6 @@ async function processEdition(edition, options, signal, idx, totalEditions) {
   const imagesByPage = new Map();
   const ocrByPage = new Map();
 
-  // 1. Download all pages
   for (let i = 0; i < pageNumbers.length; i++) {
     const p = pageNumbers[i];
     const img = await downloadPageImage(edition.id, p, options.highRes, signal);
@@ -445,7 +511,6 @@ async function processEdition(edition, options, signal, idx, totalEditions) {
     report(5 + (25 * (i + 1)) / expectedPages, `Baixando página ${p} (${i + 1}/${expectedPages}) — ${img.width}×${img.height}px...`);
   }
 
-  // 2. Run OCR on all pages
   for (let i = 0; i < pageNumbers.length; i++) {
     if (signal.aborted) throw new DOMException("Cancelado", "AbortError");
     const p = pageNumbers[i];
@@ -454,7 +519,6 @@ async function processEdition(edition, options, signal, idx, totalEditions) {
     report(30 + (50 * (i + 1)) / expectedPages, `OCR (pt-BR) página ${p} (${i + 1}/${expectedPages}) — ${ocr.wordCount} palavras`);
   }
 
-  // 3. Generate -> Review -> Retry loop
   const maxAttempts = options.maxAttempts;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (signal.aborted) throw new DOMException("Cancelado", "AbortError");
@@ -475,12 +539,11 @@ async function processEdition(edition, options, signal, idx, totalEditions) {
       return { success: true, pdfBytes, sizeMb, words: review.totalExtractedWords, attempts: attempt };
     }
 
-    log(`[Tentativa ${attempt}/${maxAttempts}] Revisão encontrou ${review.errors.length} erro(s): ${review.errors.slice(0, 3).join(" | ")}`);
+    log(`${prefix}[Tentativa ${attempt}/${maxAttempts}] Revisão encontrou ${review.errors.length} erro(s): ${review.errors.slice(0, 3).join(" | ")}`);
     if (attempt >= maxAttempts) {
       return { success: false, errors: review.errors, attempts: attempt };
     }
 
-    // Retry failed pages
     const toRedownload = new Set(review.pagesNeedingRedownload);
     const toReOcr = new Set(review.pagesNeedingReOcr);
     for (const p of pageNumbers) {
@@ -493,14 +556,14 @@ async function processEdition(edition, options, signal, idx, totalEditions) {
       const img = await downloadPageImage(edition.id, p, useHiRes, signal);
       imagesByPage.set(p, img);
       toReOcr.add(p);
-      log(`Página ${p} baixada novamente (${img.width}×${img.height}px).`);
+      log(`${prefix}Página ${p} baixada novamente (${img.width}×${img.height}px).`);
     }
 
     for (const p of [...toReOcr].sort((a, b) => a - b)) {
       if (signal.aborted) throw new DOMException("Cancelado", "AbortError");
       const ocr = await runOcrOnPage(imagesByPage.get(p), true);
       ocrByPage.set(p, ocr);
-      log(`OCR refeito com contraste aprimorado na página ${p} — ${ocr.wordCount} palavras.`);
+      log(`${prefix}OCR refeito com contraste aprimorado na página ${p} — ${ocr.wordCount} palavras.`);
     }
   }
 
@@ -531,50 +594,99 @@ function triggerDownload(pdfBytes, filename, infoText) {
 }
 
 // --- UI Handlers ---
-function renderEditions(editions) {
+function renderEditions(editions, periodLabel) {
   currentEditions = editions;
   editionsList.innerHTML = "";
 
   if (editions.length === 0) {
-    editionsList.innerHTML = `<p class="empty-msg">Nenhuma edição publicada nesta data (finais de semana e feriados normalmente não têm edição).</p>`;
+    editionsHeader.textContent = "2. Edições Encontradas no Período";
+    editionsList.innerHTML = `<p class="empty-msg">Nenhuma edição publicada em ${periodLabel} (finais de semana e feriados normalmente não têm edição).</p>`;
     return;
   }
+
+  const totalPages = editions.reduce((acc, e) => acc + (e.paginas || 0), 0);
+  editionsHeader.textContent = `2. Edições Encontradas (${editions.length} edições • ${totalPages.toLocaleString("pt-BR")} páginas no total)`;
 
   for (const ed of editions) {
     const label = document.createElement("label");
     label.className = "edition-item";
     label.innerHTML = `
       <input type="checkbox" value="${ed.id}" checked />
-      <span><strong>${ed.displayTitle}</strong> <span class="filename">→ ${ed.suggestedFileName}</span></span>
+      <span><span class="edition-date-tag">[${ed.dateFormatted}]</span> <strong>${ed.displayTitle}</strong> <span class="filename">→ ${ed.suggestedFileName}</span></span>
     `;
     editionsList.appendChild(label);
   }
 }
 
-async function fetchForDate(isoDate) {
-  dateStatus.textContent = `Consultando ${isoDate.split("-").reverse().join("/")}...`;
-  log(`Consultando edições em ${isoDate.split("-").reverse().join("/")}...`);
+async function fetchForDate(isoDate, signal) {
+  const brDate = isoDate.split("-").reverse().join("/");
+  dateStatus.textContent = `Consultando ${brDate}...`;
+  log(`Consultando edições em ${brDate}...`);
   try {
-    const found = await getEditionsByDate(isoDate);
-    renderEditions(found);
+    const found = await getEditionsByDate(isoDate, signal);
+    renderEditions(found, brDate);
     if (found.length === 0) {
-      dateStatus.textContent = `Nenhuma edição encontrada em ${isoDate.split("-").reverse().join("/")}.`;
+      dateStatus.textContent = `Nenhuma edição encontrada em ${brDate}.`;
       log(`Nenhuma edição encontrada.`);
     } else {
-      dateStatus.textContent = `${found.length} edição(ões) encontrada(s).`;
-      found.forEach((e) => log(`  • ${e.displayTitle} (ID ${e.id})`));
+      const totalPages = found.reduce((acc, e) => acc + (e.paginas || 0), 0);
+      dateStatus.textContent = `${found.length} edição(ões) • ${totalPages.toLocaleString("pt-BR")} páginas.`;
+      found.forEach((e) => log(`  • [${e.dateFormatted}] ${e.displayTitle} (ID ${e.id})`));
     }
   } catch (err) {
+    if (err.name === "AbortError") throw err;
     dateStatus.textContent = "Erro ao consultar portal IOSE.";
     log(`[ERRO] ${err.message}`);
   }
 }
 
+async function fetchForMonth(year, month, signal) {
+  const label = `${String(month).padStart(2, "0")}/${year}`;
+  dateStatus.textContent = `Consultando dias de ${label}...`;
+  log(`Consultando todas as edições publicadas no mês ${label}...`);
+
+  const start = new Date(year, month - 1, 1);
+  const end = new Date(year, month, 0);
+  const found = await getEditionsByDateRange(start, end, signal, (checked, total, count) => {
+    setProgress((checked / Math.max(1, total)) * 100, `Consultando ${checked}/${total} dias (${count} edições)...`);
+    dateStatus.textContent = `Consultando ${checked}/${total} dias (${count} edições)...`;
+  });
+
+  renderEditions(found, `mês ${label}`);
+  const totalPages = found.reduce((acc, e) => acc + (e.paginas || 0), 0);
+  dateStatus.textContent = `${found.length} edição(ões) • ${totalPages.toLocaleString("pt-BR")} páginas em ${label}.`;
+  setProgress(0, "Pronto. Clique em Gerar e Revisar PDF para iniciar.");
+  log(`Busca do mês ${label} concluída: ${found.length} edição(ões), ${totalPages.toLocaleString("pt-BR")} páginas.`);
+}
+
+async function fetchForYear(year, signal) {
+  dateStatus.textContent = `Consultando dias do ano ${year}...`;
+  log(`Consultando todas as edições publicadas no ano ${year} (pode levar alguns segundos)...`);
+
+  const start = new Date(year, 0, 1);
+  const end = new Date(year, 11, 31);
+  const found = await getEditionsByDateRange(start, end, signal, (checked, total, count) => {
+    setProgress((checked / Math.max(1, total)) * 100, `Consultando ${checked}/${total} dias (${count} edições)...`);
+    dateStatus.textContent = `Consultando ${checked}/${total} dias (${count} edições)...`;
+  });
+
+  renderEditions(found, `ano ${year}`);
+  const totalPages = found.reduce((acc, e) => acc + (e.paginas || 0), 0);
+  dateStatus.textContent = `${found.length} edição(ões) • ${totalPages.toLocaleString("pt-BR")} páginas em ${year}.`;
+  setProgress(0, "Pronto. Clique em Gerar e Revisar PDF para iniciar.");
+  log(`Busca do ano ${year} concluída: ${found.length} edição(ões), ${totalPages.toLocaleString("pt-BR")} páginas.`);
+}
+
 async function loadLatest() {
+  periodModeSelect.value = "day";
+  updatePeriodModeUI();
   setBusy(true);
   try {
     const latest = await getLatestAvailableDate();
     dateInput.value = latest;
+    const [yyyy, mm] = latest.split("-");
+    yearInput.value = Number(yyyy);
+    monthSelect.value = Number(mm);
     await fetchForDate(latest);
   } catch (err) {
     dateInput.value = new Date().toISOString().slice(0, 10);
@@ -585,17 +697,48 @@ async function loadLatest() {
   }
 }
 
+periodModeSelect.addEventListener("change", updatePeriodModeUI);
+
 searchDateBtn.addEventListener("click", async () => {
-  if (!dateInput.value) return;
+  const mode = periodModeSelect.value;
+  abortController = new AbortController();
   setBusy(true);
   try {
-    await fetchForDate(dateInput.value);
+    if (mode === "day") {
+      if (!dateInput.value) return;
+      await fetchForDate(dateInput.value, abortController.signal);
+    } else if (mode === "month") {
+      const year = Number(yearInput.value) || new Date().getFullYear();
+      const month = Number(monthSelect.value) || 1;
+      await fetchForMonth(year, month, abortController.signal);
+    } else {
+      const year = Number(yearInput.value) || new Date().getFullYear();
+      await fetchForYear(year, abortController.signal);
+    }
+  } catch (err) {
+    if (err.name === "AbortError") {
+      dateStatus.textContent = "Busca cancelada.";
+      setProgress(0, "Busca cancelada pelo usuário.");
+      log("[CANCELADO] Busca de edições cancelada.");
+    } else {
+      dateStatus.textContent = "Erro ao consultar portal IOSE.";
+      log(`[ERRO] ${err.message}`);
+    }
   } finally {
+    abortController = null;
     setBusy(false);
   }
 });
 
 latestDateBtn.addEventListener("click", loadLatest);
+
+selectAllBtn.addEventListener("click", () => {
+  for (const cb of editionsList.querySelectorAll("input[type=checkbox]")) cb.checked = true;
+});
+
+unselectAllBtn.addEventListener("click", () => {
+  for (const cb of editionsList.querySelectorAll("input[type=checkbox]")) cb.checked = false;
+});
 
 clearLogBtn.addEventListener("click", () => {
   logOutput.textContent = "";
@@ -618,6 +761,21 @@ generateBtn.addEventListener("click", async () => {
     return;
   }
 
+  const totalPages = selected.reduce((acc, e) => acc + (e.paginas || 0), 0);
+  if (selected.length >= 10 || totalPages >= 200) {
+    const estMin = Math.max(10, Math.round((totalPages * 3) / 60));
+    const estText = estMin >= 60
+      ? `aproximadamente ${(estMin / 60).toFixed(1)} hora(s)`
+      : `aproximadamente ${estMin} minutos`;
+    const okToProceed = window.confirm(
+      `Você selecionou ${selected.length} edições (${totalPages.toLocaleString("pt-BR")} páginas no total).\n\n` +
+      `Na versão Web, isso pode levar ${estText} de processamento contínuo com esta aba aberta.\n\n` +
+      `Para meses ou anos inteiros, recomendamos usar o App Desktop (muito mais rápido).\n\n` +
+      `Deseja continuar mesmo assim pelo navegador?`
+    );
+    if (!okToProceed) return;
+  }
+
   abortController = new AbortController();
   downloadsArea.innerHTML = "";
   downloadsArea.classList.add("hidden");
@@ -636,7 +794,7 @@ generateBtn.addEventListener("click", async () => {
     for (let i = 0; i < selected.length; i++) {
       const ed = selected[i];
       log("────────────────────────────────────────────────────────");
-      log(`[${i + 1}/${selected.length}] Iniciando: ${ed.displayTitle}`);
+      log(`[${i + 1}/${selected.length}] Iniciando (${ed.dateFormatted}): ${ed.displayTitle}`);
 
       const res = await processEdition(ed, options, abortController.signal, i, selected.length);
       if (res.success) {
